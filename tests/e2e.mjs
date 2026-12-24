@@ -1,8 +1,11 @@
 // Whole journey in Chrome against the local backend. EMP="a.csv;b.csv" uses real employee files instead of made-up ones.
-import { spawn } from 'node:child_process'; import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'; import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process'; import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'; import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core'; import sharp from 'sharp'; import ExcelJS from 'exceljs'; import JSZip from 'jszip'; import { randomUUID } from 'node:crypto';
 const OUT = 'test-output'; mkdirSync(OUT, { recursive: true }); const BASE = 'http://localhost:5180/family-day/'; const API = 'http://localhost:54321'; const t0 = Date.now(); const step = (s) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s  ${s}`);
-const kids = [spawn(process.execPath, ['tests/local/server.mjs'], { env: { ...process.env, MEMORY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] }), spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview'], { stdio: 'ignore' })];
+// Always builds against the local test database, so a test can never reach the live one.
+const SITE = "test-output/site"; const VITE = "node_modules/vite/bin/vite.js";
+execFileSync(process.execPath, [VITE, "build", "--outDir", SITE, "--emptyOutDir", "--logLevel", "error"], { stdio: "inherit", env: { ...process.env, VITE_SUPABASE_URL: API, VITE_SUPABASE_ANON_KEY: "local-testing-key-not-a-secret" } });
+const kids = [spawn(process.execPath, ['tests/local/server.mjs'], { env: { ...process.env, MEMORY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] }), spawn(process.execPath, [VITE, 'preview', '--outDir', SITE], { stdio: 'ignore' })];
 const up = async (u) => { for (let i = 0; i < 100; i++) { try { await fetch(u); return; } catch { await new Promise((r) => setTimeout(r, 200)); } } throw new Error(`${u} did not start`); };
 const face = (i, w = 900, h = 1200) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="hsl(${i * 47},45%,72%)"/><ellipse cx="50%" cy="98%" rx="38%" ry="30%" fill="hsl(${i * 91},50%,38%)"/><ellipse cx="50%" cy="42%" rx="20%" ry="21%" fill="#c98f65"/><path d="M${w * .3} ${h * .38}q${w * .2} -${h * .32} ${w * .4} 0z" fill="#241a14"/><circle cx="43%" cy="42%" r="12"/><circle cx="57%" cy="42%" r="12"/><path d="M${w * .43} ${h * .5}q${w * .07} ${h * .04} ${w * .14} 0" stroke="#7a2f2f" stroke-width="9" fill="none"/></svg>`));
 let br; const errors = [];

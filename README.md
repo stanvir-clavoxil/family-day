@@ -13,4 +13,4 @@ Family registration, admin dashboard and raffle. React website on GitHub Pages, 
 Double-click `Start Family Day (local).cmd`. Data stays in `.local-data`. The test logins are listed in `tests/local/server.mjs` and work only there.
 
 ## Tests
-`npm run test:db` checks the database rules. `npm run build && npm run test:e2e` runs the whole journey in Chrome (ports 5180 and 54321 must be free).
+`npm run test:db` checks the database rules. `npm run test:e2e` runs the whole journey in Chrome (ports 5180 and 54321 must be free).

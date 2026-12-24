@@ -13,7 +13,7 @@ The address will be **https://stanvir-clavoxil.github.io/family-day/**
 ## 2. Website (GitHub)
 1. Create a repository named `family-day` in the `stanvir-clavoxil` account and push this folder to its `main` branch.
 2. **Settings > Pages > Source**: GitHub Actions.
-3. **Settings > Secrets and variables > Actions > Variables**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. The database address and publishable key are in `.env`. Both are public values. Change them there if the database ever moves.
 4. **Actions > Publish website > Run workflow**.
 
 ## 3. First use
