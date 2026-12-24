@@ -1,0 +1,122 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { randomUUID as uuid } from 'node:crypto';
+import { openDb, rpc, asCaller } from './local/db.mjs';
+const db = await openDb();
+const pub = { ip: '1.1.1.1' }; const S = {};
+for (const r of ['super_admin', 'admin', 'raffle_operator', 'viewer']) {
+  const id = uuid(); S[r] = { uid: id };
+  await db.query('insert into auth.users(id,email) values($1,$2)', [id, `${r}@example.test`]);
+  await db.query('insert into admins(user_id,email,role) values($1,$2,$3)', [id, `${r}@example.test`, r]);
+}
+const stranger = { uid: uuid() };
+const emps = Array.from({ length: 30 }, (_, i) => ({ code: ` rf${1000 + i} `, name: `Mr. Emp ${i}`, designation: 'PSO', region: i % 2 ? 'North' : 'South', dsm_code: 'D' + (i % 5), pso_code: 'P' + i, team: 'T' }));
+const key = async () => (await rpc(db, S.admin, 'admin_settings')).access_key;
+const upload = (who, name) => asCaller(db, who, (t) => t.query("insert into storage.objects(bucket_id,name) values('family-day',$1)", [name]));
+const start = async (code, k, who = pub) => rpc(db, who, 'lookup_employee', { p_code: code, p_key: k ?? await key() });
+async function register(code, relationship, name, o = {}) {
+  const who = { ip: o.ip || '9.9.' + Math.floor(Math.random() * 250) + '.1' };
+  const l = await start(code, undefined, who); const t = await rpc(db, who, 'request_upload', { p_session: l.session });
+  await upload(who, t.path);
+  const a = { p_session: l.session, p_submission: o.sub || uuid(), p_relationship: relationship, p_name: name, p_path: t.path, p_consent_photo: o.photo ?? true, p_consent_display: o.display ?? true };
+  return { args: a, who, res: await rpc(db, who, 'submit_family_member', a) };
+}
+const denied = (p) => assert.rejects(p, /not_authorized|permission denied/);
+
+test('import, re-import and code clean-up', async () => {
+  assert.deepEqual(await rpc(db, S.admin, 'admin_import_employees', { p_rows: emps }), { added: 30, updated: 0 });
+  assert.deepEqual(await rpc(db, S.admin, 'admin_import_employees', { p_rows: emps }), { added: 0, updated: 30 });
+});
+test('public cannot read tables or call staff functions', async () => {
+  for (const t of ['employees', 'family_members', 'settings', 'admins', 'upload_tickets']) for (const w of [pub, stranger, S.admin]) await denied(asCaller(db, w, (x) => x.query(`select * from ${t}`)));
+  for (const f of ['admin_members', 'admin_employees', 'admin_settings', 'raffle_list']) { await denied(rpc(db, pub, f)); await denied(rpc(db, stranger, f)); }
+  await denied(rpc(db, pub, 'eligible_participants', { p_rules: {} })); await denied(rpc(db, S.admin, 'audit', { p_action: 'x' }));
+});
+test('viewer and raffle operator limits', async () => {
+  await denied(rpc(db, S.viewer, 'admin_delete_members', { p_ids: [] })); await denied(rpc(db, S.raffle_operator, 'admin_members'));
+  await denied(rpc(db, S.viewer, 'raffle_create', { p_name: 'x' })); await denied(rpc(db, S.admin, 'admin_set_team', { p_email: 'viewer@example.test', p_role: 'admin' }));
+  assert.equal((await rpc(db, S.viewer, 'admin_settings')).access_key, undefined);
+});
+test('lookup: link, code, minimal fields, private invite', async () => {
+  assert.equal((await start('RF1000', 'wrong')).error, 'bad_link'); assert.equal((await start('RF1000', '')).error, 'bad_link');
+  assert.equal((await start('RF9999')).error, 'not_found');
+  const l = await start(' rf1000 '); assert.deepEqual(Object.keys(l.employee).sort(), ['code', 'designation', 'name', 'photo', 'region']);
+  const inv = (await rpc(db, S.admin, 'admin_employees'))[3];
+  assert.equal((await start('', inv.invite_token)).employee.code, inv.code);
+  assert.equal((await start('RF1000', inv.invite_token)).ok, inv.code === 'RF1000');
+});
+test('guessing is rate limited', async () => {
+  const w = { ip: '6.6.6.6' }; let r; for (let i = 0; i < 61; i++) r = await start('RF77' + i, undefined, w);
+  assert.equal(r.error, 'rate_limited'); assert.equal((await start('RF1000', undefined, w)).error, 'rate_limited'); assert.equal((await start('RF1000')).ok, true);
+});
+test('uploads need an issued ticket', async () => {
+  await assert.rejects(upload(pub, 'family/evil.jpg'), /row-level security/); await assert.rejects(upload(S.raffle_operator, 'family/x.jpg'), /row-level security/);
+  await upload(S.raffle_operator, 'prizes/x.jpg');
+  assert.equal((await asCaller(db, pub, (t) => t.query('select * from storage.objects'))).rows.length, 0);
+});
+test('register, inherit, repeat, duplicate, consent, bad input', async () => {
+  const a = await register('RF1001', 'wife', 'Mrs. Fatema  Begum'); assert.equal(a.res.ok, true); assert.match(a.res.family_id, /^RFD-\d{4}$/);
+  assert.equal((await rpc(db, a.who, 'submit_family_member', a.args)).family_id, a.res.family_id);
+  const d = await register('RF1001', 'wife', 'fatema begum'); assert.equal(d.res.ok, true);
+  for (const n of ['রহিম', 'করিম', 'Son C']) assert.equal((await register('RF1001', 'son', n)).res.ok, true);
+  const list = await rpc(db, S.admin, 'admin_members'); const m = list.find((x) => x.family_id === a.res.family_id);
+  assert.deepEqual([m.region, m.dsm_code, m.pso_code, m.team, m.full_name], ['North', 'D1', 'P1', 'T', 'Mrs. Fatema Begum']);
+  assert.equal(list.find((x) => x.family_id === d.res.family_id).duplicate_of, a.res.family_id); assert.equal(list.length, 5);
+  assert.equal(list.filter((x) => x.duplicate_of).length, 1);
+  assert.equal((await register('RF1001', 'son', 'X Y', { photo: false })).res.error, 'consent_required');
+  assert.equal((await register('RF1001', 'cousin', 'X Y')).res.error, 'invalid'); assert.equal((await register('RF1001', 'son', ' . ')).res.error, 'invalid');
+  assert.equal((await rpc(db, a.who, 'submit_family_member', { ...a.args, p_submission: uuid() })).error, 'photo_missing');
+  assert.equal((await rpc(db, a.who, 'submit_family_member', { ...a.args, p_session: uuid() })).error, 'session_expired');
+});
+test('dashboard counts follow the data', async () => {
+  let d = await rpc(db, S.viewer, 'admin_dashboard'); assert.deepEqual([d.employees, d.family, d.wives, d.sons, d.participants, d.duplicates], [30, 5, 2, 3, 35, 1]);
+  const dup = (await rpc(db, S.admin, 'admin_members')).find((x) => x.duplicate_of);
+  await rpc(db, S.admin, 'admin_update_members', { p_ids: [dup.id], p_action: 'reject' });
+  d = await rpc(db, S.viewer, 'admin_dashboard'); assert.deepEqual([d.family, d.wives, d.participants], [4, 1, 34]);
+  assert.equal(d.regions.reduce((s, r) => s + r.family, 0), 4);
+  const del = await rpc(db, S.admin, 'admin_delete_members', { p_ids: [dup.id] }); assert.equal(del.deleted, 1); assert.equal(del.paths.length, 1);
+});
+test('admin add and edit', async () => {
+  await assert.rejects(rpc(db, S.admin, 'admin_save_member', { p_id: null, p: { employee_code: 'RF1', full_name: 'A B', relationship: 'son' } }), /employee_not_found/);
+  const r = await rpc(db, S.admin, 'admin_save_member', { p_id: null, p: { employee_code: 'rf1002', full_name: 'Abdul Karim', relationship: 'father' } });
+  await rpc(db, S.admin, 'admin_save_member', { p_id: r.id, p: { employee_code: 'RF1003', full_name: 'Abdul Karim', relationship: 'father', consent_photo: true, photo_path: 'family/new.jpg' } });
+  const m = (await rpc(db, S.admin, 'admin_members')).find((x) => x.id === r.id); assert.deepEqual([m.employee_code, m.pso_code, m.photo_path], ['RF1003', 'P3', 'family/new.jpg']);
+});
+test('raffle: 50 unique winners, rules, consent, redraw', async () => {
+  const id = await rpc(db, S.raffle_operator, 'raffle_create', { p_name: 'Grand', p_count: 50 });
+  await rpc(db, S.raffle_operator, 'raffle_save_prizes', { p_draw: id, p_rows: [{ number: 1, name: 'Car' }, { number: 50, name: 'Mug' }] });
+  await assert.rejects(rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id }), /not_enough_participants/);
+  assert.equal((await rpc(db, S.raffle_operator, 'raffle_state', { p_draw: id })).prizes.filter((p) => p.winner).length, 0);
+  for (let i = 0; i < 60; i++) await register('RF10' + String(i % 28).padStart(2, '0'), i % 2 ? 'son' : 'daughter', 'Child ' + i, { display: i % 3 !== 0 });
+  let all = await rpc(db, S.admin, 'admin_members'); assert.equal(all.filter((m) => m.eligible).length, 1); // pending are not eligible
+  const rejected = all.at(-1); await rpc(db, S.admin, 'admin_update_members', { p_ids: all.map((m) => m.id), p_action: 'approve' });
+  await rpc(db, S.admin, 'admin_update_members', { p_ids: [rejected.id], p_action: 'reject' });
+  await rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id });
+  let st = await rpc(db, S.raffle_operator, 'raffle_state', { p_draw: id });
+  assert.deepEqual([st.prizes.length, st.prizes[0].number, st.prizes[0].name, st.prizes.at(-1).name], [50, 50, 'Mug', 'Car']);
+  const ids = st.prizes.map((p) => p.winner.member_id); assert.equal(new Set(ids).size, 50); assert.ok(!ids.includes(rejected.id));
+  for (const p of st.prizes) { const m = all.find((x) => x.id === p.winner.member_id); assert.equal(p.winner.may_show, m.consent_photo && m.consent_display); if (!p.winner.may_show) assert.equal(p.winner.photo_path, null); }
+  await assert.rejects(rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id }), /already_drawn/);
+  const w = st.prizes[0].winner; await assert.rejects(rpc(db, S.raffle_operator, 'raffle_redraw', { p_winner: w.id, p_reason: '' }), /reason_required/);
+  await rpc(db, S.raffle_operator, 'raffle_redraw', { p_winner: w.id, p_reason: 'Not present' });
+  st = await rpc(db, S.raffle_operator, 'raffle_state', { p_draw: id }); assert.ok(!ids.includes(st.prizes[0].winner.member_id));
+  await denied(rpc(db, S.raffle_operator, 'raffle_delete', { p_draw: id }));
+});
+test('one prize per family, employees included, previous winners excluded', async () => {
+  await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { one_per_family: true, include_employees: true, exclude_previous: false } } });
+  const id = await rpc(db, S.admin, 'raffle_create', { p_name: 'Two', p_count: 30 }); await rpc(db, S.admin, 'raffle_draw', { p_draw: id });
+  assert.equal(new Set((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes.map((p) => p.winner.employee_code)).size, 30);
+  await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { one_per_family: false, include_employees: false, exclude_previous: true } } });
+  const c = await rpc(db, S.admin, 'raffle_create', { p_name: 'Three', p_count: 50 }); await assert.rejects(rpc(db, S.admin, 'raffle_draw', { p_draw: c }), /not_enough/);
+});
+test('draw is even across participants', async () => {
+  await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { exclude_previous: false } } });
+  const c = {}; for (let i = 0; i < 300; i++) { const id = await rpc(db, S.admin, 'raffle_create', { p_name: 'f', p_count: 1 }); await rpc(db, S.admin, 'raffle_draw', { p_draw: id }); const w = (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes[0].winner.family_id; c[w] = (c[w] || 0) + 1; }
+  assert.ok(Object.keys(c).length > 50, `only ${Object.keys(c).length} distinct`); assert.ok(Math.max(...Object.values(c)) < 18);
+});
+test('closing registration and changing the link', async () => {
+  const old = await key(); await rpc(db, S.admin, 'admin_save_settings', { p: { new_key: true } }); assert.equal((await start('RF1000', old)).error, 'bad_link');
+  await rpc(db, S.admin, 'admin_save_settings', { p: { registration_open: false } }); assert.equal((await start('RF1000')).error, 'closed');
+});
+test('setup script can be run again without losing data', async () => {
+  const { readFileSync } = await import('node:fs'); const n = (await rpc(db, S.admin, 'admin_members')).length;
+  await db.exec(readFileSync('supabase/setup.sql', 'utf8')); assert.equal((await rpc(db, S.admin, 'admin_members')).length, n);
+});
