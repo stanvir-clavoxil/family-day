@@ -25,7 +25,7 @@ export default function Home() {
   return <div className="min-h-dvh pb-10"><header><TopBar wide />
     <div className="hero relative overflow-hidden border-t-4 border-gold px-4 pb-24 pt-10 text-white sm:pb-32 sm:pt-16"><div className="mx-auto grid max-w-[calc(64rem-2rem)] items-center gap-8 md:grid-cols-[1.2fr_1fr]">
       <div><h1 className="text-4xl font-bold leading-tight sm:text-5xl">{info?.event_name || 'Renata Family Day'}</h1><p className="mt-3 text-xl text-white/90">{t.homeLead}</p>
-        <ul className="mt-5 space-y-2 text-lg"><li className="flex items-center gap-2.5"><CalendarDays size={22} className="shrink-0 text-gold" /><span><span className="sr-only">{t.date}: </span>{eventDay(info, lang) || `${t.date}: ${t.tba}`}</span></li><li className="flex items-center gap-2.5"><MapPin size={22} className="shrink-0 text-gold" /><span><span className="sr-only">{t.venue}: </span>{info?.venue || `${t.venue}: ${t.tba}`}</span></li></ul>
+        <ul className="mt-5 space-y-2 text-lg"><li className="flex items-center gap-2.5"><CalendarDays size={22} className="shrink-0 text-gold" /><span><span className="sr-only">{t.date}: </span>{eventDay(info, lang) || (info ? `${t.date}: ${t.tba}` : "\u2026")}</span></li><li className="flex items-center gap-2.5"><MapPin size={22} className="shrink-0 text-gold" /><span><span className="sr-only">{t.venue}: </span>{info?.venue || (info ? `${t.venue}: ${t.tba}` : "\u2026")}</span></li></ul>
         <div className="mt-7"><Cta className="btn-gold w-full sm:w-auto" /></div></div>
       {info?.starts_at && <div className="rounded-2xl border border-white/25 bg-white/10 p-5 text-center"><Countdown at={info.starts_at} /></div>}
     </div><Hills /></div></header>
