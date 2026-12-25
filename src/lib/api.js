@@ -37,6 +37,7 @@ export async function signed(paths) {
 const MSG = {
   not_authorized: 'Your account is not allowed to do this.', employee_not_found: 'No employee has that code.', invalid_name: 'Enter a full name (2 to 80 letters).',
   consent_required: 'Confirm photo consent before saving a photograph.', not_enough_participants: 'There are fewer eligible participants than prizes.',
+  invalid_gifts: 'The gift list could not be saved. Check its numbers and names, then upload it again.',
   already_drawn: 'This draw has already been done.', reason_required: 'Enter a reason for the redraw.', user_not_found: 'Create this login in Supabase first (Authentication > Users).',
   cannot_change_self: 'You cannot change your own access.', upload_failed: 'The photo could not be uploaded. Try again.', not_connected: 'The database is not connected yet.',
   photo_links_failed: 'Photos could not be loaded.', no_face_file: 'This image could not be opened.',

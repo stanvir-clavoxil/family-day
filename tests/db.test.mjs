@@ -60,7 +60,7 @@ test('guessing is rate limited', async () => {
 });
 test('uploads need an issued ticket', async () => {
   await assert.rejects(upload(pub, 'family/evil.jpg'), /row-level security/); await assert.rejects(upload(S.raffle_operator, 'family/x.jpg'), /row-level security/);
-  await upload(S.raffle_operator, 'prizes/x.jpg');
+  await upload(S.admin, 'prizes/x.jpg'); await assert.rejects(upload(S.raffle_operator, 'prizes/y.jpg'), /row-level security/);
   assert.equal((await asCaller(db, pub, (t) => t.query('select * from storage.objects'))).rows.length, 0);
 });
 test('register, inherit, repeat, duplicate, consent, bad input', async () => {
@@ -92,8 +92,8 @@ test('admin add and edit', async () => {
   const m = (await rpc(db, S.admin, 'admin_members')).find((x) => x.id === r.id); assert.deepEqual([m.employee_code, m.pso_code, m.photo_path], ['RF1003', 'P3', 'family/new.jpg']);
 });
 test('raffle: 50 unique winners, rules, consent, redraw', async () => {
-  const id = await rpc(db, S.raffle_operator, 'raffle_create', { p_name: 'Grand', p_count: 50 });
-  await rpc(db, S.raffle_operator, 'raffle_save_prizes', { p_draw: id, p_rows: [{ number: 1, name: 'Car' }, { number: 50, name: 'Mug' }] });
+  const id = await rpc(db, S.admin, 'raffle_create', { p_name: 'Grand', p_count: 50 });
+  await rpc(db, S.admin, 'raffle_save_prizes', { p_draw: id, p_rows: [{ number: 1, name: 'Car' }, { number: 50, name: 'Mug' }] });
   await assert.rejects(rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id }), /not_enough_participants/);
   assert.equal((await rpc(db, S.raffle_operator, 'raffle_state', { p_draw: id })).prizes.filter((p) => p.winner).length, 0);
   for (let i = 0; i < 60; i++) await register('RF10' + String(i % 28).padStart(2, '0'), i % 2 ? 'son' : 'daughter', 'Child ' + i, { display: i % 3 !== 0 });
@@ -135,4 +135,15 @@ test('every update and delete has a where clause, as Supabase requires', async (
   const { readFileSync } = await import('node:fs'); const sql = readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '');
   const found = [...sql.matchAll(/\b(update\s+(?!set\b|on\b|of\b)[a-z_.]+(\s+[a-z]+)?\s+set\b|delete\s+from\b)[^;]*/gi)].map((m) => m[0]); assert.ok(found.length >= 14, String(found.length));
   assert.deepEqual(found.filter((q) => !/\bwhere\b/i.test(q)).map((q) => q.slice(0, 80)), []);
+});
+test('gift list upload: admins only, replaces the list, keeps matching photos', async () => {
+  const rows = (...n) => n.map((name, i) => ({ number: i + 1, name })); const up = (who, d, r) => rpc(db, who, 'raffle_upload_gifts', { p_draw: d, p_name: 'Gifts', p_rows: r });
+  for (const who of [S.raffle_operator, S.viewer, {}]) { await denied(up(who, null, rows('Car'))); await denied(rpc(db, who, 'raffle_create', { p_name: 'x' })); }
+  const { id } = await up(S.super_admin, null, rows('Car', 'TV', 'Fan', 'Mug')); await denied(up(S.raffle_operator, id, rows('X'))); await denied(rpc(db, S.raffle_operator, 'raffle_save_prizes', { p_draw: id, p_rows: rows('X') })); await denied(rpc(db, S.raffle_operator, 'raffle_delete', { p_draw: id }));
+  await rpc(db, S.admin, 'raffle_save_prizes', { p_draw: id, p_rows: [1, 2, 4].map((n) => ({ number: n, photo_path: `prizes/${n}.jpg` })) });
+  const r = await up(S.admin, id, rows('Car', ' Smart   TV ', 'Fan')); assert.deepEqual(r.old_photos.sort(), ['prizes/2.jpg', 'prizes/4.jpg']);
+  const st = await rpc(db, S.raffle_operator, 'raffle_state', { p_draw: id }); assert.deepEqual(st.prizes.map((p) => [p.number, p.name, p.photo_path]), [[3, 'Fan', null], [2, 'Smart TV', null], [1, 'Car', 'prizes/1.jpg']]);
+  for (const bad of [[], [{ number: 2, name: 'A' }], [{ number: 1, name: 'A' }, { number: 1, name: 'B' }], [{ number: 1, name: ' ' }], rows('x'.repeat(81)), {}]) await assert.rejects(up(S.admin, id, bad), /invalid_gifts/);
+  assert.equal((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes.length, 3);
+  await rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id }); await assert.rejects(up(S.admin, id, rows('Car')), /already_drawn/);
 });

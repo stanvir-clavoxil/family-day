@@ -552,7 +552,7 @@ create or replace function public.raffle_create(p_name text, p_count int default
 language plpgsql security definer set search_path = public as $$
 declare v uuid;
 begin
-  perform require_role('admin','raffle_operator');
+  perform require_role('admin');
   if p_count not between 1 and 200 then raise exception 'invalid_count'; end if;
   insert into raffle_draws (name) values (coalesce(nullif(clean_name(p_name), ''), 'Raffle Draw')) returning id into v;
   insert into raffle_prizes (draw_id, number, name) select v, n, 'Prize ' || n from generate_series(1, p_count) n;
@@ -564,11 +564,42 @@ create or replace function public.raffle_save_prizes(p_draw uuid, p_rows jsonb) 
 language plpgsql security definer set search_path = public as $$
 declare n int;
 begin
-  perform require_role('admin','raffle_operator');
+  perform require_role('admin');
   update raffle_prizes z set name = coalesce(nullif(clean_name(r->>'name'), ''), z.name), photo_path = coalesce(r->>'photo_path', z.photo_path)
     from jsonb_array_elements(p_rows) r where z.draw_id = p_draw and z.number = (r->>'number')::int;
   get diagnostics n = row_count;
   return n;
+end $$;
+
+-- Replaces the whole gift list of a draw that has not been drawn, or makes a new draw for it. Admins only.
+create or replace function public.raffle_upload_gifts(p_draw uuid, p_name text, p_rows jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v uuid := p_draw; d raffle_draws; n int; old_paths jsonb;
+begin
+  perform require_role('admin');
+  if jsonb_typeof(p_rows) is distinct from 'array' then raise exception 'invalid_gifts'; end if;
+  n := jsonb_array_length(p_rows);
+  if n not between 1 and 200
+     or (select count(distinct (r->>'number')::int) from jsonb_array_elements(p_rows) r where (r->>'number')::int between 1 and n) <> n
+     or exists (select 1 from jsonb_array_elements(p_rows) r where length(clean_name(r->>'name')) not between 1 and 80)
+  then raise exception 'invalid_gifts'; end if;
+  if v is null then
+    insert into raffle_draws (name) values (coalesce(nullif(clean_name(p_name), ''), 'Raffle Draw')) returning id into v;
+  else
+    select * into d from raffle_draws where id = v for update;
+    if d.id is null then raise exception 'not_found'; end if;
+    if d.status = 'drawn' then raise exception 'already_drawn'; end if;
+  end if;
+  -- A photo stays only while its prize keeps the same gift, or had no gift name yet.
+  select coalesce(jsonb_agg(z.photo_path), '[]') into old_paths from raffle_prizes z
+   where z.draw_id = v and z.photo_path is not null and (z.number > n or (z.name <> 'Prize ' || z.number
+     and not exists (select 1 from jsonb_array_elements(p_rows) r where (r->>'number')::int = z.number and clean_name(r->>'name') = z.name)));
+  delete from raffle_prizes where draw_id = v and number > n;
+  insert into raffle_prizes (draw_id, number, name) select v, (r->>'number')::int, clean_name(r->>'name') from jsonb_array_elements(p_rows) r
+  on conflict (draw_id, number) do update set name = excluded.name,
+    photo_path = case when raffle_prizes.name in (excluded.name, 'Prize ' || excluded.number) then raffle_prizes.photo_path end;
+  perform audit('gift_list_uploaded', jsonb_build_object('draw', v, 'gifts', n));
+  return jsonb_build_object('id', v, 'old_photos', old_paths);
 end $$;
 
 create or replace function public.participant_snapshot(p_participant text) returns jsonb
@@ -664,7 +695,7 @@ create or replace function public.raffle_delete(p_draw uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare paths jsonb;
 begin
-  if exists (select 1 from raffle_draws where id = p_draw and status = 'drawn') then perform require_role('super_admin'); else perform require_role('admin','raffle_operator'); end if;
+  if exists (select 1 from raffle_draws where id = p_draw and status = 'drawn') then perform require_role('super_admin'); else perform require_role('admin'); end if;
   select coalesce(jsonb_agg(photo_path) filter (where photo_path is not null), '[]') into paths from raffle_prizes where draw_id = p_draw;
   perform audit('raffle_deleted', (select to_jsonb(d) from raffle_draws d where id = p_draw));
   delete from raffle_draws where id = p_draw;
@@ -699,7 +730,7 @@ create policy "family day staff read" on storage.objects for select to authentic
   using (bucket_id = 'family-day' and public.staff_role() is not null);
 drop policy if exists "family day staff upload" on storage.objects;
 create policy "family day staff upload" on storage.objects for insert to authenticated
-  with check (bucket_id = 'family-day' and (public.staff_role() in ('super_admin','admin') or (public.staff_role() = 'raffle_operator' and name like 'prizes/%')));
+  with check (bucket_id = 'family-day' and public.staff_role() in ('super_admin','admin'));
 drop policy if exists "family day staff delete" on storage.objects;
 create policy "family day staff delete" on storage.objects for delete to authenticated
-  using (bucket_id = 'family-day' and (public.staff_role() in ('super_admin','admin') or (public.staff_role() = 'raffle_operator' and name like 'prizes/%')));
+  using (bucket_id = 'family-day' and public.staff_role() in ('super_admin','admin'));

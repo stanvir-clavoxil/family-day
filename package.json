@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/guard-bundle.mjs",
     "local": "node tests/local/server.mjs",
-    "test:db": "node --test tests/db.test.mjs",
+    "test:db": "node --test tests/db.test.mjs tests/gifts.test.mjs",
     "test:e2e": "node tests/e2e.mjs"
   },
   "dependencies": {

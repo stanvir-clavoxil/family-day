@@ -28,11 +28,45 @@ function parseCsv(t) {
 }
 const HEAD = { code: ['employeeid', 'employeecode', 'code', 'empcode'], name: ['fullname', 'employeename', 'name'], designation: ['gradename', 'designation'], region: ['rsmregionname', 'regionname', 'region'],
   dsm_code: ['dsmcode'], pso_code: ['psocode'], team: ['teamname', 'team'], location: ['psolocation'] };
+async function readSheets(file) {
+  if (/\.csv$/i.test(file.name)) return [parseCsv(await file.text())];
+  const { default: X } = await import('exceljs'); const wb = new X.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+  return wb.worksheets.map((ws) => { const a = []; ws.eachRow({ includeEmpty: true }, (r) => a.push(Array.from({ length: ws.columnCount }, (_, i) => r.getCell(i + 1).text))); return a; });
+}
+const GIFT = { name: ['giftname', 'prizename', 'nameofgift', 'nameofprize', 'giftitem', 'prizeitem', 'gift', 'gifts', 'itemname', 'item', 'items', 'name', 'description', 'prize', 'prizes'],
+  number: ['prizenumber', 'prizeno', 'giftnumber', 'giftno', 'serialnumber', 'serialno', 'serial', 'slno', 'sl', 'no', 'number', 'position', 'rank', 'prize'], qty: ['quantity', 'qty', 'giftquantity', 'giftqty', 'pcs', 'quantitypcs', 'qtypcs'] };
+export const giftTemplate = () => saveExcel('Raffle_Gift_List_Template.xlsx', [{ title: 'Gift list', rows: Array.from({ length: 50 }, (_, i) => i + 1), cols: [['Prize Number', (n) => n, 16], ['Gift Name', () => '', 44]] }]);
+// Reads a gift list. Prize 1 is the top prize. Returns the gift names in prize order, or the problem to fix.
+export async function readGifts(file) {
+  let sheets; try { sheets = await readSheets(file); } catch { return { problem: 'This file could not be opened. Save it as an Excel (.xlsx) or CSV file and try again.' }; }
+  const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, ''); const text = (v) => String(v ?? '').replace(/\s+/g, ' ').trim(); const digits = (v) => +(text(v).replace(/(\d),(?=\d)/g, '$1').match(/\d+/)?.[0] ?? NaN);
+  for (const rows of sheets) {
+    let list = []; const h = rows.findIndex((r) => r.some((c) => GIFT.name.includes(norm(c))));
+    if (h >= 0) {
+      const n = rows[h].map(norm); const find = (names, not = -1) => names.map((x) => n.findIndex((y, i) => y === x && i !== not)).find((i) => i >= 0) ?? -1;
+      const name = find(GIFT.name), no = find(GIFT.number, name), qty = find(GIFT.qty);
+      list = rows.slice(h + 1).map((r) => ({ name: text(r[name]), no: no < 0 ? NaN : digits(r[no]), hasNo: no >= 0, qty: qty < 0 || !text(r[qty]) ? 1 : digits(r[qty]) }));
+    } else { // no heading row: a plain list, with or without numbers in front
+      const full = rows.map((r) => r.map(text).filter(Boolean)).filter((r) => r.length); if (!full.length || full.some((r) => r.length > 2)) continue;
+      const hasNo = full.every((r) => r.length === 2 && /^\d+\.?$/.test(r[0])); if (!hasNo && full.some((r) => r.length !== 1)) continue;
+      list = full.map((r) => ({ name: r.at(-1), no: hasNo ? digits(r[0]) : NaN, hasNo, qty: 1 }));
+    }
+    list = list.filter((g) => g.name && !/^(grand |sub)?\s*total:?$/i.test(g.name)); if (!list.length) continue;
+    const long = list.find((g) => g.name.length > 80); if (long) return { problem: `This gift name is longer than 80 letters: "${long.name.slice(0, 50)}...". Shorten it and upload again.` };
+    const badQty = list.find((g) => !(g.qty >= 1)); if (badQty) return { problem: `The quantity for "${badQty.name}" is not a number above 0.` };
+    if (list[0].hasNo) {
+      const none = list.find((g) => Number.isNaN(g.no)); if (none) return { problem: `"${none.name}" has no prize number.` };
+      list.sort((a, b) => a.no - b.no); const twice = list.find((g, i) => i && g.no === list[i - 1].no); if (twice) return { problem: `Prize number ${twice.no} is used more than once.` };
+      const gap = list.findIndex((g, i) => g.no !== i + 1); if (gap >= 0) return { problem: `Prize number ${gap + 1} is missing or has no gift name.` };
+    }
+    const total = list.reduce((s, g) => s + g.qty, 0); if (total > 200) return { problem: `This list has ${total} gifts. One draw can have at most 200.` };
+    return { gifts: list.flatMap((g) => Array(g.qty).fill(g.name)) };
+  }
+  return { problem: 'No gifts were found. Use a column with the heading "Gift Name", or download the template.' };
+}
 // Accepts the EMPRESS export (CSV or XLSX). Phone numbers and emails are never read.
 export async function readEmployees(file) {
-  let sheets;
-  if (/\.csv$/i.test(file.name)) sheets = [parseCsv(await file.text())];
-  else { const { default: X } = await import('exceljs'); const wb = new X.Workbook(); await wb.xlsx.load(await file.arrayBuffer()); sheets = wb.worksheets.map((ws) => { const a = []; ws.eachRow({ includeEmpty: true }, (r) => a.push(Array.from({ length: ws.columnCount }, (_, i) => r.getCell(i + 1).text))); return a; }); }
+  const sheets = await readSheets(file);
   const out = [];
   for (const rows of sheets) {
     const norm = (s) => String(s).toLowerCase().replace(/[^a-z]/g, ''); const h = rows.findIndex((r) => { const n = r.map(norm); return HEAD.code.some((k) => n.includes(k)) && HEAD.name.some((k) => n.includes(k)); }); if (h < 0) continue;
