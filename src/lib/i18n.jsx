@@ -12,6 +12,11 @@ const T = {
     not_found: 'We could not find this employee code. Check it and try again.', bad_link: 'This registration link is not valid. Please ask the organisers for the latest link or QR code.', no_link: 'Please open this page with the Family Day link or QR code sent to you.',
     rate_limited: 'Too many attempts. Please wait 10 minutes and try again.', closed: 'Registration is closed. Please contact the organisers.', network: 'No connection. Check your internet and try again. Your information is still here.',
     session_expired: 'Please find the employee code again, then submit.', photo_bad: 'This photo could not be opened. Try another photo or take a new one.', generic: 'Something went wrong. Please try again.', not_connected: 'Registration will open soon.',
+    frame: 'Profile picture frame', frameSub: 'Put your photo in your region\'s Family Day frame for Facebook or WhatsApp.', pickRegion: 'Choose your region', pickPhoto: 'Add your photo', framePrivate: 'Your photo stays on this phone. It is not sent to us.', makeFrame: 'Make my picture', savePic: 'Save picture', share: 'Share', back: 'Home',
+    home: 'Family Day home page', homeLead: 'A day of fun and prizes for your whole family.', homeCta: 'Register Family Member', homeReg: 'Register your family', start: 'Start registration', date: 'Date', venue: 'Venue', tba: 'To be announced',
+    steps: ['Enter the employee code.', 'Choose the relationship and write the full name.', 'Add a photo and submit.'],
+    raffle: 'Family Raffle', soon: 'Coming soon', raffleText: '50 prizes, drawn live at Family Day.',
+    countdown: 'Family Day starts in', days: 'Days', hours: 'Hours', minutes: 'Minutes', seconds: 'Seconds', today: 'It is Family Day!', over: 'Thank you for celebrating with us!',
     r: { wife: 'Wife', husband: 'Husband', son: 'Son', daughter: 'Daughter', father: 'Father', mother: 'Mother', other: 'Other' },
   },
   bn: {
@@ -26,6 +31,11 @@ const T = {
     not_found: 'এই কর্মীর কোড পাওয়া যায়নি। দেখে আবার চেষ্টা করুন।', bad_link: 'এই নিবন্ধন লিংকটি সঠিক নয়। আয়োজকদের কাছ থেকে নতুন লিংক বা QR কোড নিন।', no_link: 'আপনাকে পাঠানো ফ্যামিলি ডে লিংক বা QR কোড দিয়ে এই পেজ খুলুন।',
     rate_limited: 'অনেকবার চেষ্টা হয়েছে। ১০ মিনিট পর আবার চেষ্টা করুন।', closed: 'নিবন্ধন বন্ধ আছে। আয়োজকদের সাথে যোগাযোগ করুন।', network: 'ইন্টারনেট সংযোগ নেই। সংযোগ দেখে আবার চেষ্টা করুন। আপনার তথ্য এখানেই আছে।',
     session_expired: 'কর্মীর কোড আবার খুঁজে জমা দিন।', photo_bad: 'ছবিটি খোলা যায়নি। অন্য ছবি দিন বা নতুন ছবি তুলুন।', generic: 'সমস্যা হয়েছে। আবার চেষ্টা করুন।', not_connected: 'নিবন্ধন শিগগিরই শুরু হবে।',
+    frame: 'প্রোফাইল ছবির ফ্রেম', frameSub: 'ফেসবুক বা হোয়াটসঅ্যাপের জন্য আপনার রিজিয়নের ফ্যামিলি ডে ফ্রেমে ছবি বসান।', pickRegion: 'আপনার রিজিয়ন বেছে নিন', pickPhoto: 'আপনার ছবি দিন', framePrivate: 'আপনার ছবি এই ফোনেই থাকবে। আমাদের কাছে পাঠানো হবে না।', makeFrame: 'আমার ছবি তৈরি করুন', savePic: 'ছবি সেভ করুন', share: 'শেয়ার করুন', back: 'হোম',
+    home: 'ফ্যামিলি ডে হোম পেজ', homeLead: 'পুরো পরিবার নিয়ে আনন্দ আর পুরস্কারের একটি দিন।', homeCta: 'পরিবারের সদস্য নিবন্ধন করুন', homeReg: 'আপনার পরিবারকে নিবন্ধন করুন', start: 'নিবন্ধন শুরু করুন', date: 'তারিখ', venue: 'স্থান', tba: 'পরে জানানো হবে',
+    steps: ['কর্মীর কোড দিন।', 'সম্পর্ক বেছে নিন ও পুরো নাম লিখুন।', 'একটি ছবি দিয়ে জমা দিন।'],
+    raffle: 'ফ্যামিলি র‍্যাফেল', soon: 'শিগগিরই আসছে', raffleText: '৫০টি পুরস্কার, ফ্যামিলি ডে-তে সরাসরি ড্র হবে।',
+    countdown: 'ফ্যামিলি ডে শুরু হতে বাকি', days: 'দিন', hours: 'ঘণ্টা', minutes: 'মিনিট', seconds: 'সেকেন্ড', today: 'আজ ফ্যামিলি ডে!', over: 'আমাদের সাথে উদযাপনের জন্য ধন্যবাদ!',
     r: { wife: 'স্ত্রী', husband: 'স্বামী', son: 'ছেলে', daughter: 'মেয়ে', father: 'বাবা', mother: 'মা', other: 'অন্যান্য' },
   },
 };

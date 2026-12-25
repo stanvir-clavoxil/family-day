@@ -16,6 +16,9 @@ create table if not exists public.settings (
   access_key text not null default replace(gen_random_uuid()::text, '-', ''),
   rules jsonb not null default '{"include_employees":false,"include_family":true,"relationships":["wife","husband","son","daughter","father","mother","other"],"require_approved":true,"require_attended":false,"exclude_duplicates":true,"one_per_family":false,"exclude_previous":true}'
 );
+-- public_link: true = anyone with the short web address may register; false = a link key is needed.
+alter table public.settings add column if not exists public_link boolean not null default true;
+alter table public.settings add column if not exists starts_at timestamptz;
 insert into public.settings (id) values (1) on conflict do nothing;
 
 create table if not exists public.admins (
@@ -190,9 +193,11 @@ $$ select id from family_members
 -- ---------------------------------------------------------------- public registration
 create or replace function public.event_info() returns jsonb
 language sql stable security definer set search_path = public as
-$$ select jsonb_build_object('event_name', event_name, 'event_date', event_date, 'venue', venue, 'open', registration_open) from settings $$;
+$$ select jsonb_build_object('event_name', event_name, 'event_date', event_date, 'venue', venue, 'open', registration_open,
+     'public_link', public_link, 'starts_at', starts_at) from settings $$;
 
--- p_key is the shared event key, or one employee's private invitation token.
+-- p_key is the shared event key, one employee's private invitation token, or empty when the short link is public.
+-- An employee's photo is returned only to someone holding a key or that employee's own link.
 create or replace function public.lookup_employee(p_code text, p_key text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s settings; e employees; ip text := client_ip(); v_code text := upper(regexp_replace(coalesce(p_code,''), '\s', '', 'g')); tok uuid;
@@ -207,13 +212,13 @@ begin
     delete from reg_sessions where expires_at < now() - interval '1 day';
   end if;
 
-  if coalesce(p_key,'') = s.access_key then
+  if coalesce(p_key,'') = s.access_key or (s.public_link and v_code <> '') then
     select * into e from employees where code = v_code and active;
   else
     select * into e from employees where invite_token = coalesce(p_key,'') and active and (v_code = '' or code = v_code);
     if e.code is null and not exists (select 1 from employees where invite_token = coalesce(p_key,'') and active) then
       perform rate_ok('miss:' || ip, 1000000);
-      return jsonb_build_object('ok', false, 'error', 'bad_link');
+      return jsonb_build_object('ok', false, 'error', case when s.public_link then 'not_found' else 'bad_link' end);
     end if;
   end if;
   if e.code is null then
@@ -223,7 +228,8 @@ begin
 
   insert into reg_sessions (employee_code) values (e.code) returning token into tok;
   return jsonb_build_object('ok', true, 'session', tok, 'employee', jsonb_build_object(
-    'code', e.code, 'name', e.name, 'designation', e.designation, 'region', e.region, 'photo', e.photo));
+    'code', e.code, 'name', e.name, 'designation', e.designation, 'region', e.region,
+    'photo', case when coalesce(p_key,'') in (s.access_key, e.invite_token) then e.photo end));
 end $$;
 
 create or replace function public.request_upload(p_session uuid) returns jsonb
@@ -504,6 +510,8 @@ begin
     event_name = coalesce(nullif(clean_name(p->>'event_name'), ''), event_name),
     event_date = coalesce(clean_name(p->>'event_date'), event_date), venue = coalesce(clean_name(p->>'venue'), venue),
     registration_open = coalesce((p->>'registration_open')::boolean, registration_open),
+    public_link = coalesce((p->>'public_link')::boolean, public_link),
+    starts_at = case when p ? 'starts_at' then nullif(p->>'starts_at', '')::timestamptz else starts_at end,
     rules = rules || coalesce(p->'rules', '{}'),
     access_key = case when (p->>'new_key')::boolean then replace(gen_random_uuid()::text, '-', '') else access_key end;
   perform audit('settings_saved', p);

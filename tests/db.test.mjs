@@ -35,7 +35,18 @@ test('viewer and raffle operator limits', async () => {
   await denied(rpc(db, S.viewer, 'raffle_create', { p_name: 'x' })); await denied(rpc(db, S.admin, 'admin_set_team', { p_email: 'viewer@example.test', p_role: 'admin' }));
   assert.equal((await rpc(db, S.viewer, 'admin_settings')).access_key, undefined);
 });
-test('lookup: link, code, minimal fields, private invite', async () => {
+test('public short link: no key needed, name only, limits still apply', async () => {
+  const i = await rpc(db, pub, 'event_info'); assert.equal(i.public_link, true); assert.equal(i.access_key, undefined);
+  await rpc(db, S.admin, 'admin_set_employee_photos', { p_photos: [{ code: 'RF1000', photo: 'data:image/jpeg;base64,AAAA' }] });
+  const l = await start('rf1000', ''); assert.equal(l.ok, true); assert.equal(l.employee.photo, null); assert.ok((await start('RF1000')).employee.photo);
+  assert.equal((await start('RF1000', 'old-link')).ok, true); assert.equal((await start('', '')).error, 'not_found'); assert.equal((await start('RF9999', '')).error, 'not_found');
+  const w = { ip: '6.6.6.7' }; let r; for (let n = 0; n < 151; n++) r = await start('RF1001', '', w); assert.equal(r.error, 'rate_limited');
+  await rpc(db, S.admin, 'admin_save_settings', { p: { starts_at: '2027-01-15T09:00:00+06:00' } }); assert.equal(new Date((await rpc(db, pub, 'event_info')).starts_at).toISOString(), '2027-01-15T03:00:00.000Z');
+  await rpc(db, S.admin, 'admin_save_settings', { p: { venue: 'Sylhet' } }); assert.ok((await rpc(db, pub, 'event_info')).starts_at);
+  await rpc(db, S.admin, 'admin_save_settings', { p: { starts_at: '' } }); assert.equal((await rpc(db, pub, 'event_info')).starts_at, null);
+});
+test('lookup with the short link turned off: link, code, minimal fields, private invite', async () => {
+  await rpc(db, S.admin, 'admin_save_settings', { p: { public_link: false } });
   assert.equal((await start('RF1000', 'wrong')).error, 'bad_link'); assert.equal((await start('RF1000', '')).error, 'bad_link');
   assert.equal((await start('RF9999')).error, 'not_found');
   const l = await start(' rf1000 '); assert.deepEqual(Object.keys(l.employee).sort(), ['code', 'designation', 'name', 'photo', 'region']);

@@ -7,21 +7,13 @@ import { confirmationCard } from '../lib/card';
 import { safe, save, savePdf } from '../lib/files';
 import { Face, Notice, Spinner } from '../components/Ui';
 import PhotoPicker from '../components/PhotoPicker';
+import Shell from '../components/Shell';
 
 const store = { get: () => { try { return sessionStorage.getItem('fd-key') || ''; } catch { return ''; } }, set: (k) => { try { sessionStorage.setItem('fd-key', k); } catch { /* private mode */ } } };
 const netOr = (e) => (/fetch|network|upload|timeout/i.test(e?.message || '') ? 'network' : 'generic');
-function Hills() { return <svg aria-hidden="true" viewBox="0 0 1200 90" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-10 w-full sm:h-14"><path fill="#7cbc77" d="M0 50C200 0 420 80 640 34S1040 10 1200 44V90H0z" /><path fill="#3E8E41" d="M0 70C260 26 420 88 700 58S1080 46 1200 66V90H0z" /></svg>; }
-function Shell({ info, children }) {
-  const { lang, setLang, t } = useLang();
-  return <div className="min-h-dvh pb-8"><header><div className="bg-white"><div className="mx-auto flex max-w-xl items-center justify-between px-4 py-2.5"><img src={`${import.meta.env.BASE_URL}logo.png`} alt="Renata PLC" className="h-11" />
-      <button type="button" className="btn btn-line" lang={lang === 'en' ? 'bn' : 'en'} onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}>{lang === 'en' ? 'বাংলা' : 'English'}</button></div></div>
-    <div className="hero relative overflow-hidden border-t-4 border-gold px-4 pb-14 pt-5 text-center text-white sm:pb-20"><p className="font-display text-3xl font-bold">{info?.event_name || 'Renata Family Day'}</p>
-      {(info?.event_date || info?.venue) && <p className="mt-1 text-white/90">{[info.event_date, info.venue].filter(Boolean).join(', ')}</p>}<Hills /></div></header>
-    <main className="mx-auto max-w-xl px-3 pt-4">{children}</main><p className="mx-auto mt-6 max-w-md px-6 text-center text-sm text-ink/75">{t.privacy}</p></div>;
-}
 export default function Register() {
   const { t } = useLang(); const [params] = useSearchParams(); const [key] = useState(() => { const k = params.get('k') || store.get(); if (k) store.set(k); return k; });
-  const [info, setInfo] = useState(null); const [fatal, setFatal] = useState(!configured ? 'not_connected' : !key ? 'no_link' : '');
+  const [info, setInfo] = useState(null); const [fatal, setFatal] = useState(!configured ? 'not_connected' : '');
   const [code, setCode] = useState(''); const [emp, setEmp] = useState(null); const [session, setSession] = useState(null); const [codeErr, setCodeErr] = useState(''); const [checking, setChecking] = useState(false);
   const [rel, setRel] = useState(''); const [name, setName] = useState(''); const [photo, setPhoto] = useState(null); const [ok1, setOk1] = useState(false); const [ok2, setOk2] = useState(false);
   const [tried, setTried] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [card, setCard] = useState(null); const [done, setDone] = useState([]); const [finished, setFinished] = useState(false);
@@ -34,7 +26,7 @@ export default function Register() {
       if (['bad_link', 'closed'].includes(r.error)) setFatal(r.error); else if (!quiet) setCodeErr(r.error);
     } catch (e) { if (n === seq.current && !quiet) setCodeErr(netOr(e)); } finally { if (n === seq.current) setChecking(false); }
   }
-  useEffect(() => { if (!configured) return; call('event_info').then((i) => { setInfo(i); document.title = i.event_name; if (!i.open) setFatal('closed'); }).catch(() => {}); if (key && params.get('p') === '1') find('', { quiet: true }); }, []); // eslint-disable-line
+  useEffect(() => { if (!configured) return; call('event_info').then((i) => { setInfo(i); document.title = i.event_name; if (!i.open) setFatal('closed'); else if (!key && !i.public_link) setFatal('no_link'); }).catch(() => {}); if (key && params.get('p') === '1') find('', { quiet: true }); }, []); // eslint-disable-line
   // Looks the employee up by itself once a full code has been typed.
   useEffect(() => { if (emp || !/^[A-Z]{1,3}\d{4,}$/.test(code)) return; const h = setTimeout(() => find(code), 900); return () => clearTimeout(h); }, [code, emp]); // eslint-disable-line
   const missing = { code: !emp, rel: !rel, name: name.trim().length < 2, photo: !photo, consent: !ok1 };

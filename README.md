@@ -2,7 +2,7 @@
 
 Family registration, admin dashboard and raffle. React website on GitHub Pages, private Supabase database.
 
-- Visitors: `#/?k=<event key>` (shared link or QR code) or `#/?k=<personal key>&p=1` (one employee's own link)
+- Visitors: `#/` (public home page, no code) or `#/?k=<event key>` (needed only when the short link is turned off in Settings) or `#/?k=<personal key>&p=1` (one employee's own link)
 - Staff: `#/admin`. Roles: super admin, admin, raffle operator, viewer
 - Database: `supabase/setup.sql` (tables are closed; every read and write goes through checked functions)
 - Put it online: `SETUP.md`

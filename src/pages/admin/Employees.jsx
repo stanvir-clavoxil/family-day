@@ -7,7 +7,7 @@ import { employeeThumb } from '../../lib/image';
 import { Confirm, Face, Notice, Spinner } from '../../components/Ui';
 import MemberForm from './MemberForm';
 import { useAction, useLoad, useSigned } from './hooks';
-const PAGE = 50; export const siteLink = (k, personal) => `${window.location.origin}${import.meta.env.BASE_URL}#/?k=${k}${personal ? '&p=1' : ''}`;
+const PAGE = 50; export const homeLink = () => `${window.location.origin}${import.meta.env.BASE_URL}#/`; export const siteLink = (k, personal) => `${window.location.origin}${import.meta.env.BASE_URL}#/?k=${k}${personal ? '&p=1' : ''}`;
 function Family({ emp, photo, list, write, onAdd }) {
   const urls = useSigned(list.map((m) => m.photo_path));
   return <div className="flex flex-wrap items-start gap-4 bg-mist p-4"><div className="w-40"><Face src={photo} name={emp.name} className="h-40 w-32 text-3xl" /><p className="mt-2 font-semibold">{emp.name}</p><p>{list.length} family member{list.length === 1 ? '' : 's'}</p></div>{list.map((m) => <div key={m.id} className="card w-32 p-2 text-center"><Face src={urls[m.photo_path]} name={m.full_name} className="mx-auto h-32 w-full text-2xl" /><p className="mt-1 font-semibold leading-tight">{m.full_name}</p><p className="text-sm">{relName(m.relationship)}</p><p className="text-xs text-ink/70">{m.family_id}</p></div>)}{write && <button className="btn btn-line min-h-32 w-32 flex-col" onClick={onAdd}><Plus />Add member</button>}</div>;
