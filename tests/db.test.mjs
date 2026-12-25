@@ -131,3 +131,8 @@ test('setup script can be run again without losing data', async () => {
   const { readFileSync } = await import('node:fs'); const n = (await rpc(db, S.admin, 'admin_members')).length;
   await db.exec(readFileSync('supabase/setup.sql', 'utf8')); assert.equal((await rpc(db, S.admin, 'admin_members')).length, n);
 });
+test('every update and delete has a where clause, as Supabase requires', async () => {
+  const { readFileSync } = await import('node:fs'); const sql = readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '');
+  const found = [...sql.matchAll(/\b(update\s+(?!set\b|on\b|of\b)[a-z_.]+(\s+[a-z]+)?\s+set\b|delete\s+from\b)[^;]*/gi)].map((m) => m[0]); assert.ok(found.length >= 14, String(found.length));
+  assert.deepEqual(found.filter((q) => !/\bwhere\b/i.test(q)).map((q) => q.slice(0, 80)), []);
+});

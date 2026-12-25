@@ -513,7 +513,8 @@ begin
     public_link = coalesce((p->>'public_link')::boolean, public_link),
     starts_at = case when p ? 'starts_at' then nullif(p->>'starts_at', '')::timestamptz else starts_at end,
     rules = rules || coalesce(p->'rules', '{}'),
-    access_key = case when (p->>'new_key')::boolean then replace(gen_random_uuid()::text, '-', '') else access_key end;
+    access_key = case when (p->>'new_key')::boolean then replace(gen_random_uuid()::text, '-', '') else access_key end
+  where id = 1; -- Supabase refuses an update without a where clause
   perform audit('settings_saved', p);
 end $$;
 
