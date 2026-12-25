@@ -5,11 +5,12 @@ import './index.css';
 import Home from './pages/Home';
 import Register from './pages/Register';
 import { LangProvider } from './lib/i18n';
+import Welcome from './components/Welcome';
 import { Spinner } from './components/Ui';
 const Frame = lazy(() => import('./pages/Frame'));
 const Admin = lazy(() => import('./pages/admin/Admin'));
 createRoot(document.getElementById('root')).render(
-  <LangProvider><HashRouter><Suspense fallback={<Spinner />}><Routes>
+  <LangProvider><Welcome /><HashRouter><Suspense fallback={<Spinner />}><Routes>
     <Route path="/admin/*" element={<Admin />} />
     <Route path="/frame" element={<Frame />} />
     <Route path="/register" element={<Register />} />
