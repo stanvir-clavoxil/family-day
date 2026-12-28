@@ -4,6 +4,7 @@ import { ArrowRight, CalendarDays, CircleUserRound, Gift, MapPin, UserPlus } fro
 import { call, configured } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { Hills, TopBar, eventDay } from '../components/Shell';
+import { Credit } from '../components/Ui';
 
 const DAY = 86400000;
 function Countdown({ at }) {
@@ -35,5 +36,5 @@ export default function Home() {
         {!closed && <Link to="/register" className="btn btn-primary mt-5">{t.start}<ArrowRight size={18} /></Link>}</section>
       <div className="grid content-start gap-4"><section className="card flex items-center gap-4 p-5"><img src={`${import.meta.env.BASE_URL}frames/sylhet-a-small.webp`} alt="" className="h-28 w-28 shrink-0" /><div><h2 className="flex items-center gap-2 text-xl font-bold"><CircleUserRound className="shrink-0 text-brand" />{t.frame}</h2><p className="mt-1">{t.frameSub}</p><Link to="/frame" className="btn btn-primary mt-3">{t.makeFrame}<ArrowRight size={18} /></Link></div></section>
       <section className="card p-5"><h2 className="flex items-center gap-2.5 text-xl font-bold"><Gift className="text-leaf" />{t.raffle}</h2><p className="mt-3 inline-block rounded-full bg-gold/30 px-3 py-1 font-semibold">{t.soon}</p><p className="mt-3 text-lg">{t.raffleText}</p></section></div>
-    </main><p className="mx-auto mt-8 max-w-md px-6 text-center text-sm text-ink/75">{t.privacy}</p></div>;
+    </main><p className="mx-auto mt-8 max-w-md px-6 text-center text-sm text-ink/75">{t.privacy}</p><Credit /></div>;
 }

@@ -15,3 +15,5 @@ export function Modal({ title, onClose, children, wide }) {
 }
 export const Confirm = ({ title, text, action, danger, busy, onYes, onNo }) => <Modal title={title} onClose={onNo}><p className="mb-5">{text}</p>
   <div className="flex justify-end gap-2"><button className="btn btn-line" onClick={onNo}>Cancel</button><button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} disabled={busy} onClick={onYes}>{action}</button></div></Modal>;
+// Developer credit. The sticky offset keeps it at the bottom of short pages without changing the page's own layout.
+export const Credit = ({ className = 'sticky top-[100vh] px-4 pt-6 text-ink/70', name = 'text-brand' }) => <footer lang="en" className={`text-center text-xs tracking-wide ${className}`}>This Portal is Developed by <span className={`whitespace-nowrap font-semibold ${name}`}>Sharif Tanvir</span></footer>;

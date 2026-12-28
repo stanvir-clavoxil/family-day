@@ -4,7 +4,7 @@ import { ArrowLeft, Camera, Download, Images, RotateCw, Share2 } from 'lucide-re
 import { canvas, decode, loadImage, rotate90, toBlob } from '../lib/image';
 import { save } from '../lib/files';
 import { useLang } from '../lib/i18n';
-import { Notice } from '../components/Ui';
+import { Credit, Notice } from '../components/Ui';
 import { TopBar } from '../components/Shell';
 
 // x, y, r: centre and radius of each frame's photo opening, as a share of the picture's width.
@@ -51,5 +51,5 @@ export default function Frame() {
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); }} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop} />
           {src && <><p className="mt-3 text-center">{t.drag}</p><div className="my-3 flex items-center gap-3"><label className="flex flex-1 items-center gap-3 font-semibold">{t.zoom}<input type="range" min="1" max="4" step="0.01" value={view.zoom} onChange={(e) => setView((v) => clamp(src, { ...v, zoom: +e.target.value }, r))} className="h-10 w-full accent-brand" /></label><button type="button" className="btn btn-line" onClick={() => { setSrc(rotate90(src)); setView(START); }}><RotateCw size={18} />{t.rotate}</button></div>
             <div className="grid gap-3"><button type="button" className="btn btn-lg btn-primary" disabled={busy || !ready} onClick={act((b) => save(b, name))}><Download size={20} />{t.savePic}</button>{canShare && <button type="button" className="btn btn-lg btn-gold" disabled={busy || !ready} onClick={act((b) => navigator.share({ files: [new File([b], name, { type: 'image/jpeg' })] }))}><Share2 size={20} />{t.share}</button>}</div></>}</section>}
-      </div><div className="mt-4"><Notice>{err && t[err]}</Notice></div></main></div>;
+      </div><div className="mt-4"><Notice>{err && t[err]}</Notice></div></main><Credit /></div>;
 }
