@@ -31,4 +31,9 @@ button { cursor: pointer; }
 .pop { animation: pop .7s cubic-bezier(.2,.9,.3,1.2) both; }
 @keyframes fall { to { transform: translate3d(var(--dx),110vh,0) rotate(720deg) } }
 .confetti i { position: absolute; top: -5%; width: 10px; height: 16px; animation: fall linear forwards; }
-@media (prefers-reduced-motion: reduce) { .pop { animation: none } .confetti { display: none } }
+@keyframes slam { 0% { transform: scale(2.4); opacity: 0 } 22% { transform: scale(.92); opacity: 1 } 36% { transform: scale(1.05) } 48%, 78% { transform: none; opacity: 1 } 100% { transform: scale(.86); opacity: .25 } }
+@keyframes ring { from { transform: scale(.55); opacity: 1 } to { transform: scale(1.25); opacity: 0 } }
+.count { border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, rgb(242 182 50 / calc(.12 + var(--heat) * .4)), transparent 70%); }
+.count b { font-size: max(120px, 24cqw); line-height: 1; color: #F2B632; text-shadow: 0 .4cqw 2.4cqw rgb(242 182 50 / .6); animation: slam .75s ease-out both; }
+.count i { position: absolute; inset: 0; border: .8cqw solid #F2B632; border-radius: 50%; animation: ring .75s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .count b, .count i { animation: none } .pop { animation: none } .confetti { display: none } }
