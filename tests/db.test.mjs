@@ -147,3 +147,30 @@ test('gift list upload: admins only, replaces the list, keeps matching photos', 
   assert.equal((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes.length, 3);
   await rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id }); await assert.rejects(up(S.admin, id, rows('Car')), /already_drawn/);
 });
+test('participant list: admins only, checked, matched, and the only source of winners', async () => {
+  await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { one_per_family: false, exclude_previous: false } } });
+  const id = await rpc(db, S.admin, 'raffle_create', { p_name: 'List', p_count: 5 }); const up = (rows, save = true, who = S.admin) => rpc(db, who, 'raffle_upload_participants', { p_draw: id, p_rows: rows, p_save: save });
+  const guest = { row: 2, name: 'Guest One' }; for (const who of [S.raffle_operator, S.viewer, {}, pub]) { await denied(up([guest], false, who)); await denied(rpc(db, who, 'raffle_clear_participants', { p_draw: id })); }
+  for (const f of ['resolve_participants', 'list_snapshot']) await denied(rpc(db, S.admin, f, f === 'list_snapshot' ? { p_draw: id, p_participant: 'x' } : { p_rows: [] })); await assert.rejects(asCaller(db, S.admin, (t) => t.query('select * from raffle_participants')), /permission denied/);
+  for (const bad of [[], {}, Array(5001).fill(guest)]) await assert.rejects(up(bad), /invalid_participants/);
+  const bad = [{ row: 2, name: 'X' }, { row: 3, name: 'Some Body', relationship: 'cousin' }, { row: 4, name: 'Not Emp', code: 'RF1001' }, { row: 5, name: 'A Son', relationship: 'son' }];
+  assert.deepEqual((await up(bad, false)).problems.map((x) => x.why), ['name', 'relationship', 'other_name', 'no_employee']); await assert.rejects(up(bad), /invalid_participants/);
+  const ms = (await rpc(db, S.admin, 'admin_members')).filter((m) => m.status === 'approved' && m.photo_path); const yes = ms.find((m) => m.consent_photo && m.consent_display), no = ms.find((m) => !m.consent_display);
+  const rows = [guest, { row: 3, name: 'emp 4', code: 'rf 1004' }, { row: 4, name: yes.full_name, code: yes.employee_code, relationship: yes.relationship }, { row: 5, name: 'anything', family_id: no.family_id, consent: true },
+    { row: 6, name: 'New Son', code: 'RF1005', relationship: 'son' }, { row: 7, name: 'New Wife', employee_name: 'Outside Person', relationship: 'wife', consent: true }, { row: 8, name: 'GUEST  one' }];
+  const chk = await up(rows, false); assert.deepEqual([chk.people, chk.staff, chk.registered, chk.hidden, chk.left_out, chk.repeats, chk.problems], [6, 1, 2, 1, 0, [{ row: 8, name: 'GUEST one' }], []]);
+  let st = await rpc(db, S.admin, 'raffle_state', { p_draw: id }); assert.equal(st.participants, 0); assert.ok(st.eligible > 50); await up(rows);
+  st = await rpc(db, S.admin, 'raffle_state', { p_draw: id }); assert.deepEqual([st.participants, st.eligible], [6, 6]);
+  await rpc(db, S.admin, 'admin_update_members', { p_ids: [yes.id], p_action: 'reject' }); assert.equal((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).eligible, 5); assert.equal((await up(rows, false)).left_out, 1);
+  await rpc(db, S.admin, 'admin_update_members', { p_ids: [yes.id], p_action: 'approve' }); await rpc(db, S.raffle_operator, 'raffle_draw', { p_draw: id }); await assert.rejects(up(rows), /already_drawn/); await assert.rejects(rpc(db, S.admin, 'raffle_clear_participants', { p_draw: id }), /already_drawn/);
+  const seen = {}; const look = async () => { for (const { winner: w } of (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes) seen[w.name] = [w.kind, w.employee_name, w.may_show]; }; await look();
+  const one = (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes[0].winner; await rpc(db, S.admin, 'raffle_redraw', { p_winner: one.id, p_reason: 'Not present' }); await look(); await assert.rejects(rpc(db, S.admin, 'raffle_redraw', { p_winner: (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes[0].winner.id, p_reason: 'Not present' }), /not_enough/);
+  assert.deepEqual(seen, { 'Guest One': ['guest', 'Guest One', true], 'Mr. Emp 4': ['employee', 'Mr. Emp 4', true], [yes.full_name]: ['family', yes.employee_name, true], [no.full_name]: ['family', no.employee_name, false], 'New Son': ['family', 'Mr. Emp 5', false], 'New Wife': ['family', 'Outside Person', true] });
+});
+test('participant list: 50 winners from 400, one per family, and going back to registrations', async () => {
+  const id = await rpc(db, S.admin, 'raffle_create', { p_name: 'Big list', p_count: 50 }); const rows = Array.from({ length: 400 }, (_, i) => ({ row: i + 2, name: `Person ${i}`, code: `ZZ${i % 60}`, relationship: 'other', employee_name: `Boss ${i % 60}` }));
+  await rpc(db, S.admin, 'raffle_upload_participants', { p_draw: id, p_rows: rows, p_save: true }); await rpc(db, S.admin, 'raffle_clear_participants', { p_draw: id }); assert.equal((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).participants, 0);
+  await rpc(db, S.admin, 'raffle_upload_participants', { p_draw: id, p_rows: rows, p_save: true }); await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { one_per_family: true } } }); assert.equal((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).eligible, 60);
+  await rpc(db, S.admin, 'raffle_draw', { p_draw: id }); const w = (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes.map((p) => p.winner); assert.equal(new Set(w.map((x) => x.employee_code)).size, 50); assert.ok(w.every((x) => /^ZZ/.test(x.employee_code)));
+  await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { one_per_family: false } } });
+});

@@ -64,6 +64,31 @@ export async function readGifts(file) {
   }
   return { problem: 'No gifts were found. Use a column with the heading "Gift Name", or download the template.' };
 }
+const PEOPLE = { name: ['participantname', 'participant', 'participants', 'nameofparticipant', 'familymembername', 'familymember', 'membername', 'fullname', 'name', 'employeename', 'names'], code: HEAD.code, relationship: ['relationship', 'relation'],
+  employee_name: ['employeename', 'nameofemployee'], designation: HEAD.designation, region: HEAD.region, family_id: ['familymemberid', 'familyid'], consent: ['shownameonscreen', 'screendisplayconsent', 'publicdisplayconsent', 'displayconsent'] };
+const KIN = { self: ['self', 'employee', 'staff', 'own', 'নিজে', 'নিজ'], wife: ['wife', 'স্ত্রী'], husband: ['husband', 'স্বামী'], son: ['son', 'ছেলে', 'পুত্র'], daughter: ['daughter', 'মেয়ে', 'কন্যা'], father: ['father', 'বাবা', 'পিতা'], mother: ['mother', 'মা', 'মাতা'],
+  other: ['other', 'others', 'spouse', 'child', 'brother', 'sister', 'relative', 'family member', 'অন্যান্য'] };
+export const participantTemplate = () => saveExcel('Raffle_Participant_List_Template.xlsx', [{ title: 'Participants', rows: [], cols: [['Employee Code', null, 16], ['Participant Name', null, 34], ['Relationship', null, 16], ['Employee Name', null, 34], ['Region', null, 18], ['Show Name On Screen', null, 22]] }]);
+// Reads a participant list. Returns the people with their row numbers in the file, or the problem to fix.
+export async function readParticipants(file) {
+  let sheets; try { sheets = await readSheets(file); } catch { return { problem: 'This file could not be opened. Save it as an Excel (.xlsx) or CSV file and try again.' }; }
+  const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, ''); const text = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  for (const rows of sheets) {
+    let people = []; const h = rows.findIndex((r) => r.some((c) => PEOPLE.name.includes(norm(c))));
+    if (h >= 0) {
+      const n = rows[h].map(norm); const at = Object.fromEntries(Object.entries(PEOPLE).map(([k, names]) => [k, names.map((x) => n.indexOf(x)).find((i) => i >= 0) ?? -1]));
+      people = rows.slice(h + 1).map((r, i) => { const o = { row: h + i + 2, ...Object.fromEntries(Object.entries(at).map(([k, c]) => [k, c < 0 ? '' : text(r[c])])) };
+        const kin = o.relationship.toLowerCase().normalize('NFC'); o.relationship = kin && (Object.keys(KIN).find((k) => KIN[k].some((x) => x.normalize('NFC') === kin)) || kin); o.consent = /^(yes|y|true|1|হ্যাঁ)$/i.test(o.consent); return o; });
+    } else { // no heading row: a plain list of names, with or without numbers in front
+      const full = rows.map((r, i) => ({ row: i + 1, c: r.map(text).filter(Boolean) })).filter((r) => r.c.length); const hasNo = full.every((r) => r.c.length === 2 && /^\d+\.?$/.test(r.c[0]));
+      if (!full.length || (!hasNo && full.some((r) => r.c.length !== 1))) continue; people = full.map((r) => ({ row: r.row, name: r.c.at(-1) }));
+    }
+    people = people.filter((p) => (p.name || p.code) && !/^(grand |sub)?\s*total:?$/i.test(p.name || p.code)); if (!people.length) continue;
+    if (people.length > 5000) return { problem: `This list has ${people.length} people. One draw can have at most 5000.` };
+    return { people };
+  }
+  return { problem: 'No participants were found. Use a column with the heading "Participant Name", or download the template.' };
+}
 // Accepts the EMPRESS export (CSV or XLSX). Phone numbers and emails are never read.
 export async function readEmployees(file) {
   const sheets = await readSheets(file);

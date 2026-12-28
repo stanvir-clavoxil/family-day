@@ -110,11 +110,25 @@ create table if not exists public.raffle_prizes (
   photo_path text,
   unique (draw_id, number)
 );
+-- An uploaded participant list. A draw that has one uses it instead of the registrations.
+create table if not exists public.raffle_participants (
+  draw_id uuid not null references public.raffle_draws(id) on delete cascade,
+  participant text not null,                    -- 'E:<code>', 'F:<uuid>', or 'L:<hash>' for people known only from the list
+  row_no int not null,
+  name text not null,
+  relationship text not null default '',        -- empty for staff and guests
+  employee_code text not null default '',
+  employee_name text not null default '',
+  designation text not null default '',
+  region text not null default '',
+  consent boolean not null default false,       -- a family member's name may be shown on the screen
+  primary key (draw_id, participant)
+);
 create table if not exists public.raffle_winners (
   id uuid primary key default gen_random_uuid(),
   draw_id uuid not null references public.raffle_draws(id) on delete cascade,
   prize_id uuid not null references public.raffle_prizes(id) on delete cascade,
-  participant text not null,                    -- 'E:<code>' or 'F:<uuid>'
+  participant text not null,                    -- as in raffle_participants
   employee_code text not null,
   snapshot jsonb not null,                      -- who won, as recorded at the draw
   voided boolean not null default false,
@@ -133,7 +147,7 @@ create table if not exists public.audit_log (
 );
 
 do $$ declare t text; begin
-  foreach t in array array['settings','admins','employees','reg_sessions','upload_tickets','rate_log','family_members','raffle_draws','raffle_prizes','raffle_winners','audit_log'] loop
+  foreach t in array array['settings','admins','employees','reg_sessions','upload_tickets','rate_log','family_members','raffle_draws','raffle_prizes','raffle_participants','raffle_winners','audit_log'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -613,11 +627,90 @@ language sql stable security definer set search_path = public as $$
        from family_members m join employees e on e.code = m.employee_code where 'F:' || m.id = p_participant)
   end $$;
 
+-- Matches each row of an uploaded list to an employee or a registration where there is one.
+create or replace function public.resolve_participants(p_rows jsonb)
+returns table (row_no int, participant text, name text, relationship text, employee_code text, employee_name text, designation text, region text, consent boolean, left_out boolean, problem text)
+language sql stable security definer set search_path = public as $$
+  with x as (
+    select coalesce((r->>'row')::int, i::int) n, clean_name(r->>'name') nm, case when lower(btrim(coalesce(r->>'relationship', ''))) = 'self' then '' else lower(btrim(coalesce(r->>'relationship', ''))) end rel,
+      lower(btrim(coalesce(r->>'relationship', ''))) = 'self' own, upper(regexp_replace(coalesce(r->>'code', ''), '\s', '', 'g')) code, upper(btrim(coalesce(r->>'family_id', ''))) fid,
+      left(clean_name(r->>'employee_name'), 80) en, left(clean_name(r->>'designation'), 120) des, left(clean_name(r->>'region'), 80) reg, coalesce((r->>'consent')::boolean, false) ok
+    from jsonb_array_elements(p_rows) with ordinality t(r, i))
+  select x.n, case when m.id is not null then 'F:' || m.id when e.code is not null and x.rel = '' then 'E:' || e.code
+      else 'L:' || md5(concat_ws('|', x.code, x.rel, case when x.code = '' then norm_name(x.en) end, norm_name(x.nm))) end,
+    case when m.id is not null then m.full_name when e.code is not null and x.rel = '' then e.name else x.nm end,
+    coalesce(m.relationship, x.rel), coalesce(m.employee_code, x.code), coalesce(me.name, e.name, x.en),
+    coalesce(me.designation, e.designation, x.des), coalesce(m.region, e.region, x.reg), m.id is null and x.ok,
+    coalesce(m.status = 'rejected' or m.raffle_excluded, false),
+    case when m.id is not null then null
+      when char_length(x.nm) not between 2 and 80 then 'name'
+      when x.rel not in ('', 'wife', 'husband', 'son', 'daughter', 'father', 'mother', 'other') then 'relationship'
+      when x.rel = '' and not x.own and e.code is not null and norm_name(e.name) <> norm_name(x.nm) then 'other_name'
+      when x.rel <> '' and coalesce(e.name, x.en) = '' then 'no_employee' end
+  from x left join employees e on e.code = x.code and x.code <> ''
+  left join lateral (select f.* from family_members f where (x.fid <> '' and f.family_id = x.fid)
+      or (x.rel <> '' and f.employee_code = x.code and f.relationship = x.rel and f.name_norm = norm_name(x.nm))
+    order by f.family_id = x.fid desc, f.status = 'rejected', f.created_at limit 1) m on true
+  left join employees me on me.code = m.employee_code
+$$;
+
+-- Checks a participant list and, with p_save, makes it the list of a draw that has not been drawn. Admins only.
+create or replace function public.raffle_upload_participants(p_draw uuid, p_rows jsonb, p_save boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d raffle_draws; res jsonb;
+begin
+  perform require_role('admin');
+  if jsonb_typeof(p_rows) is distinct from 'array' then raise exception 'invalid_participants'; end if;
+  if jsonb_array_length(p_rows) not between 1 and 5000 then raise exception 'invalid_participants'; end if;
+  perform pg_advisory_xact_lock(hashtext('raffle'));
+  select * into d from raffle_draws where id = p_draw for update;
+  if d.id is null then raise exception 'not_found'; end if;
+  if d.status = 'drawn' then raise exception 'already_drawn'; end if;
+  with a as materialized (select r.*, row_number() over (partition by r.participant order by r.row_no) k from resolve_participants(p_rows) r)
+  select jsonb_build_object('people', count(*) filter (where k = 1), 'staff', count(*) filter (where k = 1 and participant like 'E:%'),
+      'registered', count(*) filter (where k = 1 and participant like 'F:%'), 'left_out', count(*) filter (where k = 1 and left_out),
+      'hidden', count(*) filter (where k = 1 and participant like 'L:%' and relationship <> '' and not consent),
+      'repeats', coalesce(jsonb_agg(jsonb_build_object('row', row_no, 'name', name) order by row_no) filter (where k > 1 and problem is null), '[]'),
+      'problems', coalesce(jsonb_agg(jsonb_build_object('row', row_no, 'name', name, 'why', problem) order by row_no) filter (where problem is not null), '[]')) into res from a;
+  if p_save then
+    if jsonb_array_length(res->'problems') > 0 then raise exception 'invalid_participants'; end if;
+    delete from raffle_participants where draw_id = p_draw;
+    insert into raffle_participants (draw_id, participant, row_no, name, relationship, employee_code, employee_name, designation, region, consent)
+    select distinct on (r.participant) p_draw, r.participant, r.row_no, r.name, r.relationship, r.employee_code, r.employee_name, r.designation, r.region, r.consent
+      from resolve_participants(p_rows) r order by r.participant, r.row_no;
+    perform audit('participant_list_uploaded', jsonb_build_object('draw', p_draw, 'people', res->'people'));
+  end if;
+  return res;
+end $$;
+
+create or replace function public.raffle_clear_participants(p_draw uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform require_role('admin');
+  perform pg_advisory_xact_lock(hashtext('raffle'));
+  if exists (select 1 from raffle_draws where id = p_draw and status = 'drawn') then raise exception 'already_drawn'; end if;
+  delete from raffle_participants where draw_id = p_draw;
+  perform audit('participant_list_removed', jsonb_build_object('draw', p_draw));
+end $$;
+
+create or replace function public.list_snapshot(p_draw uuid, p_participant text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('kind', case when relationship <> '' then 'family' when employee_code <> '' then 'employee' else 'guest' end, 'name', name,
+      'relationship', nullif(relationship, ''), 'employee_code', employee_code, 'employee_name', case when relationship = '' then name else employee_name end,
+      'designation', designation, 'region', region, 'list_consent', consent)
+    from raffle_participants where draw_id = p_draw and participant = p_participant
+$$;
+
 -- Random, weighted equally per participant. gen_random_uuid() uses the server's
 -- cryptographic generator, so the order cannot be predicted or influenced.
 create or replace function public.raffle_pool(p_draw uuid, p_rules jsonb) returns table (participant text, employee_code text, r uuid)
 language sql volatile security definer set search_path = public as $$
-  select e.participant, e.employee_code, gen_random_uuid() from eligible_participants(p_rules) e
+  with base as (
+    select a.participant, a.employee_code from eligible_participants(p_rules) a where not exists (select 1 from raffle_participants l where l.draw_id = p_draw)
+    union all
+    select l.participant, coalesce(nullif(l.employee_code, ''), l.participant) from raffle_participants l where l.draw_id = p_draw
+       and not exists (select 1 from family_members m where 'F:' || m.id = l.participant and (m.status = 'rejected' or m.raffle_excluded)))
+  select e.participant, e.employee_code, gen_random_uuid() from base e
    where not exists (select 1 from raffle_winners w where w.participant = e.participant
            and (w.draw_id = p_draw or (coalesce((p_rules->>'exclude_previous')::boolean, true) and not w.voided)))
      and not (coalesce((p_rules->>'one_per_family')::boolean, false)
@@ -642,7 +735,7 @@ begin
              where k = 1 or not coalesce((v_rules->>'one_per_family')::boolean, false)),
   slots as (select id, row_number() over (order by number) n from raffle_prizes where draw_id = p_draw)
   insert into raffle_winners (draw_id, prize_id, participant, employee_code, snapshot)
-  select p_draw, s.id, p.participant, p.employee_code, participant_snapshot(p.participant) from slots s join picked p using (n);
+  select p_draw, s.id, p.participant, p.employee_code, coalesce(participant_snapshot(p.participant), list_snapshot(p_draw, p.participant)) from slots s join picked p using (n);
   get diagnostics got = row_count;
   if got < need then raise exception 'not_enough_participants' using detail = format('%s eligible for %s prizes', got, need); end if;
 
@@ -665,7 +758,7 @@ begin
   select participant, employee_code into pk from raffle_pool(w.draw_id, v_rules) order by r limit 1;
   if pk.participant is null then raise exception 'not_enough_participants'; end if;
   insert into raffle_winners (draw_id, prize_id, participant, employee_code, snapshot)
-  values (w.draw_id, w.prize_id, pk.participant, pk.employee_code, participant_snapshot(pk.participant));
+  values (w.draw_id, w.prize_id, pk.participant, pk.employee_code, coalesce(participant_snapshot(pk.participant), list_snapshot(w.draw_id, pk.participant)));
   perform audit('raffle_redrawn', jsonb_build_object('draw', w.draw_id, 'old', w.snapshot->>'name', 'reason', clean_name(p_reason)));
 end $$;
 
@@ -674,10 +767,13 @@ create or replace function public.raffle_state(p_draw uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
   perform require_role('admin','viewer','raffle_operator');
-  return (select to_jsonb(d) || jsonb_build_object('prizes', (select coalesce(jsonb_agg(jsonb_build_object(
+  return (select to_jsonb(d) || jsonb_build_object('participants', (select count(*) from raffle_participants where draw_id = d.id),
+      'eligible', case when d.status = 'setup' then (select case when coalesce((s.rules->>'one_per_family')::boolean, false) then count(distinct p.employee_code) else count(p.participant) end
+          from settings s left join lateral raffle_pool(d.id, s.rules) p on true group by s.rules) end,
+      'prizes', (select coalesce(jsonb_agg(jsonb_build_object(
       'id', z.id, 'number', z.number, 'name', z.name, 'photo_path', z.photo_path,
       'winner', case when w.id is not null then w.snapshot || jsonb_build_object('id', w.id, 'drawn_at', w.drawn_at,
-          'may_show', w.snapshot->>'kind' = 'employee' or coalesce(m.consent_photo and m.consent_display, false),
+          'may_show', w.snapshot->>'kind' <> 'family' or coalesce(m.consent_photo and m.consent_display, (w.snapshot->>'list_consent')::boolean, false),
           'photo_path', case when m.consent_photo and m.consent_display then m.photo_path end) end) order by z.number desc), '[]')
       from raffle_prizes z left join raffle_winners w on w.prize_id = z.id and not w.voided
       left join family_members m on 'F:' || m.id = w.participant where z.draw_id = d.id))
@@ -706,7 +802,7 @@ end $$;
 do $$ declare f record; begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public' and p.proname in ('staff_role','require_role','audit','client_ip','rate_ok','clean_name','norm_name','find_duplicate',
-             'event_info','lookup_employee','request_upload','upload_ticket_ok','submit_family_member','eligible_participants','me','participant_snapshot','raffle_pool')
+             'event_info','lookup_employee','request_upload','upload_ticket_ok','submit_family_member','eligible_participants','me','participant_snapshot','raffle_pool','resolve_participants','list_snapshot')
               or n.nspname = 'public' and (p.proname like 'admin\_%' or p.proname like 'raffle\_%') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname in ('event_info','lookup_employee','request_upload','upload_ticket_ok','submit_family_member') then
