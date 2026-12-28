@@ -174,3 +174,11 @@ test('participant list: 50 winners from 400, one per family, and going back to r
   await rpc(db, S.admin, 'raffle_draw', { p_draw: id }); const w = (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes.map((p) => p.winner); assert.equal(new Set(w.map((x) => x.employee_code)).size, 50); assert.ok(w.every((x) => /^ZZ/.test(x.employee_code)));
   await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { one_per_family: false } } });
 });
+test('final draw: trial results are ignored and nobody wins twice, even after redraws', async () => {
+  await rpc(db, S.admin, 'admin_save_settings', { p: { rules: { exclude_previous: false, one_per_family: false } } }); const rows = Array.from({ length: 213 }, (_, i) => ({ row: i + 2, code: `YY${i}`, name: `Final Person ${i}`, relationship: 'self' }));
+  const make = async (name) => { const id = await rpc(db, S.admin, 'raffle_create', { p_name: name, p_count: 50 }); await rpc(db, S.admin, 'raffle_upload_participants', { p_draw: id, p_rows: rows, p_save: true }); return id; }; const codes = async (id) => (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes.map((p) => p.winner.employee_code);
+  const trials = [await make('Trial'), await make('Trial 2')]; for (const t of trials) await rpc(db, S.admin, 'raffle_draw', { p_draw: t }); const before = await codes(trials[0]);
+  for (let k = 0; k < 20; k++) { const id = await make(`Final ${k}`); assert.equal((await rpc(db, S.admin, 'raffle_state', { p_draw: id })).eligible, 213); await rpc(db, S.admin, 'raffle_draw', { p_draw: id }); assert.equal(new Set(await codes(id)).size, 50);
+    if (k) continue; const out = []; for (let i = 0; i < 30; i++) { const w = (await rpc(db, S.admin, 'raffle_state', { p_draw: id })).prizes[i % 50].winner; out.push(w.employee_code); await rpc(db, S.admin, 'raffle_redraw', { p_winner: w.id, p_reason: 'Not present' }); } const now = await codes(id); assert.equal(new Set(now).size, 50); assert.ok(out.every((x) => !now.includes(x))); }
+  assert.deepEqual(await codes(trials[0]), before);
+});
