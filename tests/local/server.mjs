@@ -20,6 +20,7 @@ http.createServer(async (req, res) => {
   try {
     if (p === '/auth/v1/token') { const b = json(); const r = (await db.query(b.refresh_token ? 'select * from auth.users where id=$1' : 'select * from auth.users where email=$1 and password=$2', b.refresh_token ? [b.refresh_token] : [b.email, b.password])).rows[0]; return r ? send(200, session(r)) : send(400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' }); }
     if (p.startsWith('/auth/v1/logout')) return send(200, {});
+    if (p === '/auth/v1/user' && req.method === 'PUT') { const { password } = json(); const r = (await db.query('select * from auth.users where id=$1', [who(req).uid])).rows[0]; if (!r) return send(401, {}); if (r.password === password) return send(422, { error_code: 'same_password', msg: 'New password should be different from the old password.' }); await db.query('update auth.users set password=$1 where id=$2', [password, r.id]); return send(200, session(r).user); }
     if (p === '/auth/v1/user') { const r = (await db.query('select * from auth.users where id=$1', [who(req).uid])).rows[0]; return r ? send(200, session(r).user) : send(401, {}); }
     if (p.startsWith('/rest/v1/rpc/')) return send(200, await rpc(db, who(req), p.slice(13), json()));
     const S = '/storage/v1/object/'; if (p.startsWith(S)) {
